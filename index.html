@@ -4644,7 +4644,7 @@
             </div>
             <div class="flex items-center justify-between">
               <span class="text-[var(--muted-foreground)]">المزامنة بين الكمبيوتر والجوال:</span>
-              <span class="px-2 py-0.5 rounded-full font-semibold ${cloudOn ? 'badge-pos' : 'badge-neu'}">${cloudOn ? '☁️ متصلة بسحابة Google' : 'ملف محلي (فعّل رابط Apps Script)'}</span>
+              <span class="px-2 py-0.5 rounded-full font-semibold ${cloudOn ? 'badge-pos' : 'badge-neu'}">${isGitHubSyncConnected() ? '☁️ متصلة بسحابة GitHub الخاصة' : (cloudOn ? '☁️ متصلة بسحابة Google' : 'محلي (فعّل مزامنة GitHub بالأسفل)')}</span>
             </div>
             ${secState.lastCloudSyncLabel ? `
               <div class="flex items-center justify-between">
@@ -4664,6 +4664,34 @@
             </div>
             <button type="submit" class="primary-btn w-full py-2 rounded-xl font-semibold">تحديث الرمز وإعادة تشفير الخزنة</button>
           </form>
+
+          
+          <!-- Private GitHub Cloud Sync (PC <-> Mobile) -->
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-bold text-[var(--foreground)]">☁️ مزامنة تلقائية بين الكمبيوتر والجوال (GitHub الخاص)</div>
+              <span class="px-2 py-0.5 rounded-full font-semibold ${isGitHubSyncConnected() ? 'badge-pos' : 'badge-neu'}">${isGitHubSyncConnected() ? 'متصل ومزامن' : 'غير مفعّل'}</span>
+            </div>
+            ${isGitHubSyncConnected() ? `
+              <p class="text-[var(--muted-foreground)]">جميع عمليات البيع والشراء تتزامن تلقائياً ومشفّرة (AES-256) عبر مستودعك الخاص <code>private-portfolio-sync</code>.</p>
+              <button type="button" onclick="copyMobilePairingLink()" class="primary-btn w-full py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2">
+                <span>📱 نسخ رابط ربط الجوال الفوري (يدخل برمزك مباشرة)</span>
+              </button>
+              <div class="flex gap-2">
+                <button type="button" onclick="syncCloudAndLivePrices(true); closeModal();" class="ghost-btn flex-1 py-2 rounded-xl font-semibold text-[var(--success)]">☁️ مزامنة الآن</button>
+                <button type="button" onclick="disconnectGitHubSync()" class="ghost-btn px-3 py-2 rounded-xl font-medium text-[var(--error)]">فصل</button>
+              </div>
+            ` : `
+              <p class="text-[var(--muted-foreground)]">لتفعيل المزامنة المباشرة بين الكمبيوتر والجوال: أنشئ رمز وصول خاص بمستودع <code>private-portfolio-sync</code> (صلاحية Contents: Read & Write) والصقه هنا لمرة واحدة:</p>
+              <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" class="ghost-btn w-full py-2 px-3 rounded-xl font-semibold text-[var(--primary)] flex items-center justify-center gap-1.5">
+                <span>🔗 فتح صفحة إنشاء رمز المزامنة في GitHub</span>
+              </a>
+              <div class="flex gap-2">
+                <input id="ghSyncTokenInput" type="password" dir="ltr" placeholder="github_pat_..." class="soft-input flex-1 rounded-xl px-3 py-2 text-center num" />
+                <button type="button" onclick="saveGitHubSyncTokenFromModal()" class="primary-btn px-3.5 py-2 rounded-xl font-bold">تفعيل</button>
+              </div>
+            `}
+          </div>
 
           <!-- Email Password Recovery -->
           <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2.5">
@@ -4699,7 +4727,7 @@
           <div class="space-y-2">
             ${cloudOn ? `
               <button type="button" onclick="syncCloudAndLivePrices(true); closeModal();" class="ghost-btn w-full py-2.5 px-4 rounded-xl text-right font-semibold flex justify-between items-center text-[var(--success)]">
-                <span>↻ مزامنة سحابية وتحديث أسعار Google Finance الآن</span><span>☁️</span>
+                <span>↻ ${isGitHubSyncConnected() ? 'مزامنة البيانات المشفّرة عبر GitHub الآن' : 'مزامنة سحابية وتحديث أسعار Google Finance الآن'}</span><span>☁️</span>
               </button>
             ` : ''}
             <button type="button" onclick="checkForAppUpdates(true)" class="ghost-btn w-full py-2.5 px-4 rounded-xl text-right font-semibold flex justify-between items-center text-[var(--primary)]">
@@ -4825,28 +4853,268 @@
     }
 
     
-    // === GitHub Pages Zero-Leak Vault Bootstrap & Auto-Update System ===
-    const APP_VERSION = "2.3.0";
+    // === GitHub Pages Zero-Leak Vault Bootstrap, Private Cloud Sync & Auto-Update System ===
+    const APP_VERSION = "2.4.0";
     const MASTER_KEY_STORAGE = 'private_portfolio_master_key_v1';
+    const GH_TOKEN_STORAGE = 'private_portfolio_gh_token_v1';
+    const GH_SYNC_REPO = 'engalswari-gif/private-portfolio-sync';
+    const GH_SYNC_FILE = 'cloud-vault.enc.json';
     let ghRemoteVersion = null;
     let ghVaultLoaded = false;
+    let ghLastSha = null;
 
-    function extractMasterKeyFromUrl() {
+    function getGhSyncToken() {
+      try { return (localStorage.getItem(GH_TOKEN_STORAGE) || '').trim(); } catch { return ''; }
+    }
+
+    function isGitHubSyncConnected() {
+      return Boolean(getGhSyncToken());
+    }
+
+    function utf8ToB64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function b64ToUtf8(b64) {
+      const bin = atob(String(b64 || '').replace(/s+/g, ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    function extractUrlSecrets() {
+      let hashChanged = false;
       try {
         const hash = window.location.hash || '';
-        const m = hash.match(/(?:^|[#&])k=([A-Za-z0-9_-]{16,})/);
-        if (m && m[1]) {
-          localStorage.setItem(MASTER_KEY_STORAGE, m[1]);
-          // Strip key from browser address bar immediately for privacy
+        const mkMatch = hash.match(/(?:^|[#&])k=([A-Za-z0-9_-]{16,})/);
+        if (mkMatch && mkMatch[1]) {
+          localStorage.setItem(MASTER_KEY_STORAGE, mkMatch[1]);
+          hashChanged = true;
+        }
+        const tkMatch = hash.match(/(?:^|[#&])t=([A-Za-z0-9_=-]{20,})/);
+        if (tkMatch && tkMatch[1]) {
+          localStorage.setItem(GH_TOKEN_STORAGE, decodeURIComponent(tkMatch[1]));
+          hashChanged = true;
+        }
+        if (hashChanged) {
           history.replaceState(null, '', window.location.pathname + window.location.search);
-          return m[1];
         }
       } catch {}
-      try {
-        return localStorage.getItem(MASTER_KEY_STORAGE) || '';
-      } catch {
-        return '';
+      let mk = '';
+      try { mk = localStorage.getItem(MASTER_KEY_STORAGE) || ''; } catch {}
+      return { mk, tk: getGhSyncToken() };
+    }
+
+    async function ghReadCloudVault() {
+      const token = getGhSyncToken();
+      if (!token) return null;
+      const url = `https://api.github.com/repos/${GH_SYNC_REPO}/contents/${GH_SYNC_FILE}?t=${Date.now()}`;
+      const resp = await fetch(url, {
+        cache: 'no-store',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json'
+        }
+      });
+      if (resp.status === 404) {
+        ghLastSha = null;
+        return null;
       }
+      if (!resp.ok) {
+        throw new Error(`GitHub Sync HTTP ${resp.status}`);
+      }
+      const data = await resp.json();
+      ghLastSha = data.sha || null;
+      const decoded = b64ToUtf8(data.content || '');
+      const parsed = JSON.parse(decoded);
+      return parsed && parsed.ct ? parsed : null;
+    }
+
+    async function ghWriteCloudVault(vault, retryOnConflict = true) {
+      const token = getGhSyncToken();
+      if (!token || !vault) return;
+      if (!ghLastSha) {
+        try { await ghReadCloudVault(); } catch {}
+      }
+      const url = `https://api.github.com/repos/${GH_SYNC_REPO}/contents/${GH_SYNC_FILE}`;
+      const body = {
+        message: `Sync encrypted vault (${new Date().toISOString()})`,
+        content: utf8ToB64(JSON.stringify(vault)),
+        ...(ghLastSha ? { sha: ghLastSha } : {})
+      };
+      const resp = await fetch(url, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body)
+      });
+      if (resp.status === 409 && retryOnConflict) {
+        await ghReadCloudVault();
+        return ghWriteCloudVault(vault, false);
+      }
+      if (!resp.ok) {
+        throw new Error(`GitHub Sync Save HTTP ${resp.status}`);
+      }
+      const resData = await resp.json();
+      ghLastSha = resData?.content?.sha || ghLastSha;
+      return resData;
+    }
+
+    // Extend cloud connection hooks to seamlessly support Private GitHub Sync
+    const _origIsCloudConnected = isCloudConnected;
+    isCloudConnected = function() {
+      return isGitHubSyncConnected() || _origIsCloudConnected();
+    };
+
+    const _origPushVaultToCloud = pushVaultToCloud;
+    pushVaultToCloud = async function(vault) {
+      if (isGitHubSyncConnected()) {
+        try {
+          secState.cloudSyncing = true;
+          updateCloudBadge('☁️ جاري الحفظ في سحابة GitHub...', false);
+          await ghWriteCloudVault(vault);
+          secState.cloudVault = vault;
+          secState.lastCloudSyncLabel = new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
+          updateCloudBadge(`☁️ متزامن ومشفّر (${secState.lastCloudSyncLabel})`, true);
+        } catch (err) {
+          console.warn('GitHub sync push failed:', err);
+          updateCloudBadge('⚠️ محفوظ محلياً (تحقق من رمز GitHub)', false);
+        } finally {
+          secState.cloudSyncing = false;
+        }
+        return;
+      }
+      return _origPushVaultToCloud(vault);
+    };
+
+    const _origSyncCloudAndLivePrices = syncCloudAndLivePrices;
+    syncCloudAndLivePrices = async function(manual = false) {
+      if (isGitHubSyncConnected()) {
+        if (!secState.unlocked || !secState.pin) return;
+        try {
+          updateCloudBadge('☁️ جاري المزامنة مع جهازك الآخر...', false);
+          const remoteVault = await ghReadCloudVault();
+          if (remoteVault && Number(remoteVault.updatedAt) > (secState.activeVaultUpdatedAt || 0) + 500) {
+            try {
+              const remoteDec = await decryptVaultWithPin(remoteVault, secState.pin);
+              state = normalizeAndMergeState(remoteDec);
+              secState.activeVaultUpdatedAt = Number(remoteVault.updatedAt) || Date.now();
+              secState.localVault = remoteVault;
+              secState.cloudVault = remoteVault;
+              try { localStorage.setItem(VAULT_KEY, JSON.stringify(remoteVault)); } catch {}
+              render();
+              showToast('☁️ تمت مزامنة التعديلات من جهازك الآخر');
+            } catch {
+              showToast('تم تغيير الرمز السري من جهاز آخر — يرجى إعادة تسجيل الدخول');
+              lockVaultNow();
+              return;
+            }
+          } else if (!remoteVault && secState.localVault) {
+            await ghWriteCloudVault(secState.localVault);
+            if (manual) showToast('☁️ تم رفع نسختك المشفّرة إلى سحابة GitHub بنجاح');
+          } else if (manual) {
+            showToast('✓ بياناتك متزامنة ومحدّثة بالكامل بين الكمبيوتر والجوال');
+          }
+          secState.lastCloudSyncLabel = new Date().toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
+          updateCloudBadge(`☁️ متزامن ومشفّر (${secState.lastCloudSyncLabel})`, true);
+        } catch (err) {
+          updateCloudBadge('⚠️ تعذرت مزامنة GitHub (محفوظ محلياً)', false);
+          if (manual) showToast('تعذر الاتصال بـ GitHub حالياً — تأكد من صحة رمز المزامنة والإنترنت');
+        }
+        return;
+      }
+      return _origSyncCloudAndLivePrices(manual);
+    };
+
+    const _origUnlockAppUI = unlockAppUI;
+    unlockAppUI = function() {
+      _origUnlockAppUI();
+      if (isGitHubSyncConnected()) {
+        const btn = document.getElementById('liveCloudPriceBtn');
+        if (btn) {
+          btn.classList.remove('hidden');
+          btn.textContent = '☁️ مزامنة الآن';
+          btn.title = 'مزامنة البيانات المشفّرة مع جهازك الآخر عبر GitHub الخاص';
+        }
+      }
+    };
+
+    async function saveGitHubSyncTokenFromModal() {
+      const inp = document.getElementById('ghSyncTokenInput');
+      const tk = (inp?.value || '').trim();
+      if (!tk || tk.length < 20) {
+        alert('يرجى لصق رمز مزامنة GitHub الصحيح (Fine-Grained Token).');
+        return;
+      }
+      try {
+        localStorage.setItem(GH_TOKEN_STORAGE, tk);
+        ghLastSha = null;
+        showToast('☁️ جاري التحقق والاتصال بسحابة GitHub الخاصة...');
+        const remote = await ghReadCloudVault();
+        if (remote && Number(remote.updatedAt) > (secState.activeVaultUpdatedAt || 0) + 500) {
+          try {
+            const dec = await decryptVaultWithPin(remote, secState.pin);
+            state = normalizeAndMergeState(dec);
+            secState.activeVaultUpdatedAt = Number(remote.updatedAt);
+            secState.localVault = remote;
+            localStorage.setItem(VAULT_KEY, JSON.stringify(remote));
+            render();
+            showToast('✓ تم الربط ومزامنة أحدث بياناتك من السحابة!');
+          } catch {
+            // Different PIN on cloud — overwrite with current unlocked state only if user confirms
+            if (confirm('توجد نسخة سحابية برمز سري مختلف. هل تريد استبدالها بنسخة هذا الجهاز الحالية؟')) {
+              await persistEncryptedState(true);
+            }
+          }
+        } else {
+          await persistEncryptedState(true);
+          showToast('✓ تم تفعيل المزامنة السحابية وحفظ نسختك المشفّرة!');
+        }
+        const btn = document.getElementById('liveCloudPriceBtn');
+        if (btn) {
+          btn.classList.remove('hidden');
+          btn.textContent = '☁️ مزامنة الآن';
+        }
+        startCloudPolling();
+        openSecurityModal();
+      } catch (err) {
+        localStorage.removeItem(GH_TOKEN_STORAGE);
+        alert('تعذر الاتصال بمستودع المزامنة — تأكد أن الرمز يملك صلاحية (Contents: Read and write) لمستودع private-portfolio-sync.');
+      }
+    }
+
+    function copyMobilePairingLink() {
+      const mk = localStorage.getItem(MASTER_KEY_STORAGE) || '';
+      const tk = getGhSyncToken();
+      if (!mk || !tk) {
+        alert('فعّل المزامنة السحابية أولاً لإنشاء رابط ربط الجوال.');
+        return;
+      }
+      const pairUrl = `${window.location.origin}${window.location.pathname}#k=${encodeURIComponent(mk)}&t=${encodeURIComponent(tk)}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pairUrl).then(() => {
+          showToast('📱 تم نسخ رابط ربط الجوال! أرسله لجوالك وافتحه مرة واحدة للمزامنة التلقائية');
+        }).catch(() => prompt('انسخ رابط ربط الجوال التالي وأرسله لجوالك:', pairUrl));
+      } else {
+        prompt('انسخ رابط ربط الجوال التالي وأرسله لجوالك:', pairUrl);
+      }
+    }
+
+    function disconnectGitHubSync() {
+      if (!confirm('هل تريد فصل المزامنة السحابية عن هذا الجهاز فقط؟ (ستبقى بياناتك محفوظة محلياً وعلى السحابة)')) return;
+      localStorage.removeItem(GH_TOKEN_STORAGE);
+      ghLastSha = null;
+      clearInterval(secState.cloudPollTimer);
+      updateCloudBadge('🔒 مشفّر AES-256 محلياً', true);
+      document.getElementById('liveCloudPriceBtn')?.classList.add('hidden');
+      openSecurityModal();
+      showToast('تم فصل المزامنة السحابية عن هذا الجهاز');
     }
 
     async function decryptRemoteVaultSeed(masterKey) {
@@ -4927,17 +5195,16 @@
       }
     }
 
-    // Wrap bootSecureApp so it decrypts vault.enc.json with Master Key first & starts auto-update check
+    // Wrap bootSecureApp so it decrypts vault.enc.json + pulls Private GitHub Sync vault before lock screen
     const _origBootSecureApp = bootSecureApp;
     bootSecureApp = async function() {
       const tb = document.getElementById('themeToggleBtn');
       if (tb) tb.textContent = document.documentElement.classList.contains('dark') ? '☀️' : '🌙';
-      const mk = extractMasterKeyFromUrl();
+      const { mk } = extractUrlSecrets();
       if (!mk) {
         loadSecPrefs();
         secState.localVault = readLocalVault();
         if (secState.localVault) {
-          // Device already has local PIN-encrypted vault
           secState.mode = 'unlock';
           updateLockScreenCopy();
           checkForAppUpdates(false);
@@ -4956,6 +5223,14 @@
         if (!secState.localVault) {
           showMasterKeyActivationPrompt('تعذر فك تشفير الخزنة — تأكد من صحة رابط التفعيل الخاص بك');
           return;
+        }
+      }
+      if (isGitHubSyncConnected()) {
+        try {
+          const ghCloud = await ghReadCloudVault();
+          if (ghCloud) secState.cloudVault = ghCloud;
+        } catch (e) {
+          console.warn('GitHub cloud vault boot read skipped:', e);
         }
       }
       await _origBootSecureApp();
