@@ -1,0 +1,19 @@
+{
+  "name": "إدارة محفظة استثمارية خاصة",
+  "short_name": "محفظتي",
+  "description": "إدارة ومتابعة المحفظة الاستثمارية الخاصة — مشفرة بـ AES-256-GCM",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
