@@ -185,7 +185,7 @@
   </div>
 
   <!-- Encrypted Vault PIN Lock Screen (4-6 Numeric Digits, AES-256-GCM) -->
-  <div id="lockScreen" class="fixed inset-0 z-50 bg-[var(--background)] flex items-center justify-center p-4 overflow-y-auto">
+  <div id="lockScreen" class="fixed inset-0 z-40 bg-[var(--background)] flex items-center justify-center p-4 overflow-y-auto">
     <div class="soft-card rounded-3xl w-full max-w-sm p-6 space-y-5 shadow-xl">
       <div class="text-center space-y-2">
         <div class="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center text-[var(--primary-foreground)] shadow-md" style="background: var(--primary);">
@@ -231,7 +231,7 @@
 
       <div id="lockFooterActions" class="text-center space-y-1.5 text-xs text-[var(--muted-foreground)]">
         <p>البيانات مشفّرة محلياً وسحابياً بمفتاح مشتق من رمزك السري (4 إلى 6 أرقام).</p>
-        <button id="lockResetBtn" type="button" onclick="resetLockedVaultPrompt()" class="hidden text-[var(--error)] hover:underline font-medium">نسيت الرمز؟ استعادة نسخة الشيت الافتراضية</button>
+        <button id="lockResetBtn" type="button" onclick="openForgotPinModal()" class="hidden text-[var(--primary)] hover:underline font-semibold">📧 نسيت كلمة السر؟ استعادة عبر البريد الإلكتروني</button>
       </div>
     </div>
   </div>
@@ -315,6 +315,8 @@
   <script>
     const STORAGE_KEY = 'quad_portfolio_sa_us_v1';
     const VAULT_KEY = 'private_portfolio_enc_vault_v2';
+    const VAULT_RECOVERY_KEY = 'private_portfolio_recovery_vault_v2';
+    const RECOVERY_META_KEY = 'private_portfolio_recovery_meta_v2';
     const SEC_PREFS_KEY = 'private_portfolio_sec_prefs_v2';
 
     /*SYNC_DATA_START*/
@@ -4306,9 +4308,14 @@
           secState.unlocked = true;
           state = loadState();
           state.updatedAt = Date.now();
+          const recCode = generateRecoveryCode();
+          secState.recoveryCode = recCode;
           await persistEncryptedState(true);
+          await persistRecoveryVault(state, recCode);
+          saveRecoveryMeta({ email: getRecoveryEmail(), hasCode: true, updatedAt: Date.now() });
           unlockAppUI();
           showToast('🔒 تم تفعيل الرمز السري وتشفير المحفظة بـ AES-256-GCM');
+          setTimeout(() => openRecoveryEmailPrompt(recCode, pin), 350);
           if (isCloudConnected()) syncCloudAndLivePrices(false);
         } catch (err) {
           secState.pin = null;
@@ -4384,12 +4391,209 @@
       updateLockScreenCopy();
     }
 
+    function readRecoveryMeta() {
+      try {
+        const raw = localStorage.getItem(RECOVERY_META_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch { return {}; }
+    }
+
+    function saveRecoveryMeta(meta) {
+      try { localStorage.setItem(RECOVERY_META_KEY, JSON.stringify(meta)); } catch {}
+    }
+
+    function getRecoveryEmail() {
+      return (typeof state !== 'undefined' && state?.recoveryEmail)
+        || DEFAULT_STATE?.recoveryEmail
+        || readRecoveryMeta()?.email
+        || '';
+    }
+
+    function generateRecoveryCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const bytes = crypto.getRandomValues(new Uint8Array(12));
+      let out = '';
+      for (let i = 0; i < 12; i++) {
+        if (i > 0 && i % 4 === 0) out += '-';
+        out += chars[bytes[i] % chars.length];
+      }
+      return 'REC-' + out;
+    }
+
+    async function persistRecoveryVault(dataObj, recoveryCode) {
+      if (!recoveryCode) return;
+      const normCode = String(recoveryCode).trim().toUpperCase();
+      const recVault = await encryptVaultWithPin(dataObj, normCode);
+      try { localStorage.setItem(VAULT_RECOVERY_KEY, JSON.stringify(recVault)); } catch {}
+    }
+
+    function buildRecoveryMailtoUrl(email, recoveryCode, includePinVal) {
+      const subj = 'كود استعادة كلمة سر — إدارة محفظة استثمارية خاصة';
+      const lines = [
+        'مرحباً،',
+        '',
+        'هذه رسالة احتياطية لاستعادة كلمة سر برنامج (إدارة محفظة استثمارية خاصة) في حال نسيانها:',
+        '',
+        `كود الاستعادة المشفّر: ${recoveryCode}`,
+        includePinVal ? `كلمة السر الحالية (للرجوع السريع): ${includePinVal}` : '',
+        '',
+        'طريقة الاستخدام عند النسيان:',
+        '1. اضغط على (نسيت كلمة السر؟) في شاشة القفل.',
+        '2. الصق كود الاستعادة أعلاه لفك التشفير وتعيين كلمة سر جديدة بدون فقدان أي بيانات.',
+        '',
+        'ملاحظة أمان: احتفظ بهذه الرسالة في بريدك الخاص فقط ولا تشاركها مع أحد.'
+      ].filter(Boolean).join('\n');
+      return `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(lines)}`;
+    }
+
+    function openRecoveryEmailPrompt(recoveryCode, currentPin) {
+      const email = getRecoveryEmail();
+      const hasPin = Boolean(currentPin);
+      openModal(`
+        <div class="soft-card rounded-2xl w-full max-w-md p-5 space-y-4 text-xs">
+          <div class="flex items-center justify-between border-b border-[var(--border)] pb-3">
+            <div class="flex items-center gap-2">
+              <span class="w-8 h-8 rounded-xl inline-flex items-center justify-center text-[var(--primary-foreground)]" style="background: var(--success);">📧</span>
+              <div>
+                <h3 class="text-sm font-bold">حفظ كود استعادة كلمة السر في بريدك</h3>
+                <p class="text-[var(--muted-foreground)]">لحماية حسابك عند نسيان الرمز السري</p>
+              </div>
+            </div>
+            <button onclick="closeModal()" class="ghost-btn px-2.5 py-1 rounded-xl font-semibold">✕</button>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2 text-center">
+            <div class="text-[var(--muted-foreground)]">كود الاستعادة الخاص بك (يحفظ أحدث بياناتك):</div>
+            <div id="recCodeDisplay" dir="ltr" class="text-base font-extrabold tracking-wider num text-[var(--primary)] select-all py-1.5 px-3 rounded-lg bg-[var(--card)] border border-[var(--border)]">${escapeHtml(recoveryCode)}</div>
+            <button type="button" onclick="navigator.clipboard?.writeText('${escapeHtml(recoveryCode)}'); showToast('✓ تم نسخ كود الاستعادة');" class="ghost-btn px-3 py-1.5 rounded-lg font-semibold">📋 نسخ الكود</button>
+          </div>
+
+          <div class="space-y-2">
+            <label class="block text-[var(--muted-foreground)] font-medium">البريد الإلكتروني للاستعادة:</label>
+            <input id="recEmailInput" type="email" dir="ltr" value="${escapeHtml(email)}" class="soft-input w-full rounded-xl px-3 py-2 text-center font-semibold" />
+            ${hasPin ? `
+              <label class="flex items-center gap-2 cursor-pointer pt-1 text-[var(--foreground)]">
+                <input id="recIncludePinChk" type="checkbox" checked class="rounded" />
+                <span>تضمين كلمة السر الحالية داخل الرسالة المرسلة لبريدي</span>
+              </label>
+            ` : ''}
+          </div>
+
+          <div class="space-y-2">
+            <button type="button" id="sendRecEmailBtn" class="primary-btn w-full py-2.5 rounded-xl font-bold flex items-center justify-center gap-2">
+              <span>📧 إرسال كود الاستعادة وكلمة السر إلى بريدي الآن</span>
+            </button>
+            <button type="button" onclick="closeModal()" class="ghost-btn w-full py-2 rounded-xl font-medium">حفظت الكود — متابعة إلى المحفظة</button>
+          </div>
+        </div>
+      `);
+      document.getElementById('sendRecEmailBtn').onclick = () => {
+        const targetEmail = (document.getElementById('recEmailInput')?.value || '').trim();
+        if (!targetEmail || !targetEmail.includes('@')) {
+          alert('يرجى إدخال بريد إلكتروني صحيح.');
+          return;
+        }
+        if (typeof state !== 'undefined' && state) {
+          state.recoveryEmail = targetEmail;
+          saveRecoveryMeta({ email: targetEmail, hasCode: true, updatedAt: Date.now() });
+          persistEncryptedState(false);
+        }
+        const incPin = document.getElementById('recIncludePinChk')?.checked ? currentPin : '';
+        window.location.href = buildRecoveryMailtoUrl(targetEmail, recoveryCode, incPin);
+        showToast(`📧 تم فتح البريد لإرسال نسخة الاستعادة إلى ${targetEmail}`);
+      };
+    }
+
+    function openForgotPinModal() {
+      const email = getRecoveryEmail();
+      const hasRecVault = (() => {
+        try { return Boolean(localStorage.getItem(VAULT_RECOVERY_KEY)); } catch { return false; }
+      })();
+      const gmailSearchUrl = 'https://mail.google.com/mail/u/0/#search/' + encodeURIComponent('كود استعادة كلمة سر إدارة محفظة استثمارية خاصة');
+
+      openModal(`
+        <div class="soft-card rounded-2xl w-full max-w-md p-5 space-y-4 max-h-[90vh] overflow-y-auto no-scrollbar text-xs">
+          <div class="flex items-center justify-between border-b border-[var(--border)] pb-3">
+            <div class="flex items-center gap-2">
+              <span class="w-8 h-8 rounded-xl inline-flex items-center justify-center text-[var(--primary-foreground)]" style="background: var(--primary);">🔑</span>
+              <div>
+                <h3 class="text-sm font-bold">استعادة كلمة السر عبر البريد الإلكتروني</h3>
+                <p class="text-[var(--muted-foreground)]" dir="ltr">${escapeHtml(email || 'البريد المسجل')}</p>
+              </div>
+            </div>
+            <button onclick="closeModal()" class="ghost-btn px-2.5 py-1 rounded-xl font-semibold">✕</button>
+          </div>
+
+          <!-- Method 1: Recover with Recovery Code from Email -->
+          <form id="recoverWithCodeForm" class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2.5">
+            <div class="font-bold text-[var(--foreground)]">1. الاستعادة بكود الاستعادة المحفوظ في بريدك (بدون فقدان أي بيانات)</div>
+            ${!hasRecVault ? `<p class="text-[var(--muted-foreground)]">إذا حفظت كود الاستعادة في بريدك <strong dir="ltr">${escapeHtml(email)}</strong> افتح الرسالة للعثور على كلمة السر أو الكود.</p>` : ''}
+            <input id="recCodeInput" type="text" dir="ltr" placeholder="REC-XXXX-XXXX-XXXX" required class="soft-input w-full rounded-xl px-3 py-2 text-center font-bold uppercase num" />
+            <div class="grid grid-cols-2 gap-2">
+              <input id="recNewPin" type="password" inputmode="numeric" maxlength="6" pattern="\\d{4,6}" required placeholder="كلمة سر جديدة (4-6)" class="soft-input rounded-xl px-3 py-2 text-center num" />
+              <input id="recConfirmPin" type="password" inputmode="numeric" maxlength="6" pattern="\\d{4,6}" required placeholder="تأكيد الجديدة" class="soft-input rounded-xl px-3 py-2 text-center num" />
+            </div>
+            <div id="recFormErr" class="hidden text-[var(--error)] font-semibold text-center"></div>
+            <button type="submit" class="primary-btn w-full py-2.5 rounded-xl font-bold">🔓 فك التشفير وتعيين كلمة السر الجديدة</button>
+          </form>
+
+          <!-- Method 2: Open Gmail inbox directly to find saved recovery email -->
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2">
+            <div class="font-bold text-[var(--foreground)]">2. البحث في بريدك عن رسالة كلمة السر وكود الاستعادة</div>
+            <p class="text-[var(--muted-foreground)]">اضغط الزر التالي لفتح بريدك <strong dir="ltr">${escapeHtml(email || 'Gmail')}</strong> مباشرة على رسالة الاستعادة المحفوظة:</p>
+            <a href="${gmailSearchUrl}" target="_blank" rel="noopener noreferrer" class="ghost-btn w-full py-2.5 px-3 rounded-xl font-semibold flex items-center justify-center gap-2 text-[var(--primary)]">
+              <span>📧 فتح بريد ${escapeHtml(email || 'Gmail')} والبحث عن رسالة كلمة السر</span>
+            </a>
+          </div>
+
+          <!-- Method 3: Cloud Encrypted Seed Reset -->
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2">
+            <div class="font-bold text-[var(--foreground)]">3. إعادة تعيين كلمة سر جديدة من النسخة السحابية المشفّرة</div>
+            <p class="text-[var(--muted-foreground)]">إذا لم تحفظ كود الاستعادة مسبقاً، يمكنك إعادة ضبط كلمة السر فوراً واستعادة أحدث نسخة سحابية لمحفظتك.</p>
+            <button type="button" onclick="resetLockedVaultPrompt()" class="w-full py-2 rounded-xl font-semibold badge-neg">↻ إعادة تعيين كلمة سر جديدة (استعادة النسخة السحابية)</button>
+          </div>
+        </div>
+      `);
+
+      document.getElementById('recoverWithCodeForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById('recFormErr');
+        const code = (document.getElementById('recCodeInput')?.value || '').trim().toUpperCase();
+        const newPin = (document.getElementById('recNewPin')?.value || '').trim();
+        const confPin = (document.getElementById('recConfirmPin')?.value || '').trim();
+        const showErr = (m) => { if (errEl) { errEl.textContent = m; errEl.classList.remove('hidden'); } };
+
+        if (!/^\d{4,6}$/.test(newPin)) return showErr('كلمة السر الجديدة يجب أن تكون من 4 إلى 6 أرقام.');
+        if (newPin !== confPin) return showErr('تأكيد كلمة السر غير متطابق.');
+        try {
+          const rawRec = localStorage.getItem(VAULT_RECOVERY_KEY);
+          if (!rawRec) return showErr('لا توجد خزنة استعادة على هذا الجهاز — استخدم الطريقة (2) أو (3) أدناه.');
+          const recVault = JSON.parse(rawRec);
+          const dec = await decryptVaultWithPin(recVault, code);
+          secState.pin = newPin;
+          secState.recoveryCode = code;
+          secState.unlocked = true;
+          secState.wrongAttempts = 0;
+          state = normalizeAndMergeState(dec);
+          state.updatedAt = Date.now();
+          await persistEncryptedState(true);
+          await persistRecoveryVault(state, code);
+          closeModal();
+          unlockAppUI();
+          showToast('✓ تمت استعادة محفظتك وتحديث كلمة السر بنجاح');
+        } catch {
+          showErr('كود الاستعادة غير صحيح — تأكد من نسخه كاملاً من رسالة بريدك.');
+        }
+      };
+    }
+
     function resetLockedVaultPrompt() {
-      if (!confirm('تحذير: عند نسيان الرمز السري لا يمكن فك تشفير الخزنة الحالية. هل تريد حذف الخزنة المقفلة وإنشاء رمز جديد ببيانات الشيت الأصلية؟')) return;
+      if (!confirm('هل تريد إعادة تعيين كلمة السر واستعادة أحدث نسخة سحابية لمحفظتك؟ (ستتمكن من إنشاء كلمة سر جديدة من 4 إلى 6 أرقام فوراً)')) return;
       try {
         localStorage.removeItem(VAULT_KEY);
         localStorage.removeItem(STORAGE_KEY);
       } catch {}
+      closeModal();
       secState.localVault = null;
       secState.cloudVault = null;
       secState.entered = '';
@@ -4461,6 +4665,21 @@
             <button type="submit" class="primary-btn w-full py-2 rounded-xl font-semibold">تحديث الرمز وإعادة تشفير الخزنة</button>
           </form>
 
+          <!-- Email Password Recovery -->
+          <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-bold text-[var(--foreground)]">📧 البريد الإلكتروني لاستعادة كلمة السر</div>
+              <span class="px-2 py-0.5 rounded-full badge-pos font-semibold">مفعّل</span>
+            </div>
+            <div class="flex gap-2">
+              <input id="secRecoveryEmail" type="email" dir="ltr" value="${escapeHtml(getRecoveryEmail())}" placeholder="email@example.com" class="soft-input flex-1 rounded-xl px-3 py-2 font-semibold text-center" />
+              <button type="button" onclick="saveRecoveryEmailFromModal()" class="ghost-btn px-3 py-2 rounded-xl font-semibold">حفظ</button>
+            </div>
+            <button type="button" onclick="triggerRecoveryEmailFromSecurity()" class="ghost-btn w-full py-2 px-3 rounded-xl font-semibold text-[var(--primary)] flex items-center justify-center gap-2">
+              <span>📧 إرسال كود الاستعادة وكلمة السر إلى البريد الآن</span>
+            </button>
+          </div>
+
           <!-- Auto-Lock Timer -->
           <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -4512,10 +4731,34 @@
         if (newP !== confP) { alert('تأكيد الرمز الجديد غير متطابق.'); return; }
         secState.pin = newP;
         state.updatedAt = Date.now();
+        const recCode = secState.recoveryCode || generateRecoveryCode();
+        secState.recoveryCode = recCode;
         await persistEncryptedState(true);
+        await persistRecoveryVault(state, recCode);
         closeModal();
         showToast('✓ تم تغيير الرمز السري وإعادة تشفير البيانات بنجاح');
+        setTimeout(() => openRecoveryEmailPrompt(recCode, newP), 300);
       };
+    }
+
+    function saveRecoveryEmailFromModal() {
+      const val = (document.getElementById('secRecoveryEmail')?.value || '').trim();
+      if (!val || !val.includes('@')) { alert('يرجى إدخال بريد إلكتروني صحيح.'); return; }
+      state.recoveryEmail = val;
+      saveRecoveryMeta({ email: val, hasCode: true, updatedAt: Date.now() });
+      saveState('✓ تم تحديث بريد الاستعادة بنجاح');
+    }
+
+    async function triggerRecoveryEmailFromSecurity() {
+      const val = (document.getElementById('secRecoveryEmail')?.value || '').trim();
+      if (val && val.includes('@')) {
+        state.recoveryEmail = val;
+        saveRecoveryMeta({ email: val, hasCode: true, updatedAt: Date.now() });
+      }
+      const recCode = secState.recoveryCode || generateRecoveryCode();
+      secState.recoveryCode = recCode;
+      await persistRecoveryVault(state, recCode);
+      openRecoveryEmailPrompt(recCode, secState.pin);
     }
 
     function setAutoLockMinutes(mins) {
@@ -4583,7 +4826,7 @@
 
     
     // === GitHub Pages Zero-Leak Vault Bootstrap & Auto-Update System ===
-    const APP_VERSION = "2.2.0";
+    const APP_VERSION = "2.3.0";
     const MASTER_KEY_STORAGE = 'private_portfolio_master_key_v1';
     let ghRemoteVersion = null;
     let ghVaultLoaded = false;
