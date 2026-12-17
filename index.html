@@ -4850,7 +4850,7 @@
 
     
     // === GitHub Pages Zero-Leak Vault Bootstrap, Private Cloud Sync & Auto-Update System ===
-    const APP_VERSION = "2.5.0";
+    const APP_VERSION = "2.5.1";
     const MASTER_KEY_STORAGE = 'private_portfolio_master_key_v1';
     const GH_TOKEN_STORAGE = 'private_portfolio_gh_token_v1';
     const GH_SYNC_REPO = 'engalswari-gif/private-portfolio-sync';
@@ -4875,7 +4875,7 @@
     }
 
     function b64ToUtf8(b64) {
-      const bin = atob(String(b64 || '').replace(/s+/g, ''));
+      const bin = atob(String(b64 || '').replace(/\s+/g, ''));
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return new TextDecoder().decode(bytes);
@@ -5011,9 +5011,10 @@
               lockVaultNow();
               return;
             }
-          } else if (!remoteVault && secState.localVault) {
+          } else if (secState.localVault && (!remoteVault || (secState.activeVaultUpdatedAt || 0) > Number(remoteVault.updatedAt || 0) + 500)) {
             await ghWriteCloudVault(secState.localVault);
-            if (manual) showToast('☁️ تم رفع نسختك المشفّرة إلى سحابة GitHub بنجاح');
+            secState.cloudVault = secState.localVault;
+            if (manual) showToast('☁️ تم رفع أحدث تعديلاتك المشفّرة إلى سحابة GitHub بنجاح');
           } else if (manual) {
             showToast('✓ بياناتك متزامنة ومحدّثة بالكامل بين الكمبيوتر والجوال');
           }
