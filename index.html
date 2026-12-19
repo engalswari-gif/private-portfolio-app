@@ -126,6 +126,7 @@
       --input: #cbd5e1;
       --ring: #2563eb;
       --success: #059669;
+      --error: #dc2626;
       --destructive: #dc2626;
       --warning: #d97706;
       --chart-1: #2563eb;
@@ -152,6 +153,7 @@
       --input: #334155;
       --ring: #60a5fa;
       --success: #10b981;
+      --error: #ef4444;
       --destructive: #ef4444;
       --warning: #f59e0b;
       --chart-1: #3b82f6;
@@ -1083,7 +1085,7 @@
                       </div>
                       <div class="flex items-center gap-2 shrink-0">
                         <span class="font-semibold num ${pnlTextClass(item.pnlSar)}">${fmtDisp(item.pnlSar, true)}</span>
-                        <span class="num text-[var(--muted-foreground)] w-16 text-left">${fmtPct(item.pnlPct)}</span>
+                        <span class="font-semibold num ${pnlTextClass(item.pnlPct)} w-16 text-left">${fmtPct(item.pnlPct)}</span>
                       </div>
                     </div>
                     <div class="h-2 w-full rounded-full bg-[var(--background)] overflow-hidden">
@@ -4867,7 +4869,7 @@
 
     
     // === GitHub Pages Zero-Leak Vault Bootstrap, Private Cloud Sync & Auto-Update System ===
-    const APP_VERSION = "2.6.0";
+    const APP_VERSION = "2.6.1";
     const MASTER_KEY_STORAGE = 'private_portfolio_master_key_v1';
     const GH_TOKEN_STORAGE = 'private_portfolio_gh_token_v1';
     const GH_SYNC_REPO = 'engalswari-gif/private-portfolio-sync';
