@@ -159,6 +159,9 @@
       --chart-3: #f59e0b;
       --chart-4: #a855f7;
     }
+    @keyframes spinLive { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .live-refreshing .live-refresh-icon { animation: spinLive 0.8s linear infinite; }
+    .live-price-refresh-btn:disabled { opacity: 0.65; cursor: wait; }
 </style>
   <script>
     (function(){
@@ -269,7 +272,11 @@
             <button id="curUsdBtn" onclick="setDisplayCurrency('USD')" class="px-3 py-1 rounded-lg font-medium transition">$ USD</button>
           </div>
 
-          <!-- Quick Lock Button (always visible on PC & Mobile) -->
+          <!-- Quick Live Prices, Theme & Lock Buttons (always visible on PC & Mobile) -->
+          <button type="button" onclick="refreshLiveMarketPrices(true)" title="تحديث الأسعار المباشرة الآن (السعودي والأمريكي)" class="live-price-refresh-btn ghost-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[var(--success)] border-[var(--success)]/40 hover:border-[var(--success)] transition">
+            <svg class="w-3.5 h-3.5 shrink-0 live-refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span>تحديث الأسعار</span>
+          </button>
           <button id="themeToggleBtn" onclick="toggleAppTheme()" title="تبديل الوضع الليلي / النهاري" class="ghost-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold">🌙</button>
           <button type="button" onclick="lockVaultNow()" class="ghost-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold hover:border-[var(--primary)] transition" title="قفل المحفظة فوراً">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>
@@ -456,6 +463,13 @@
     const ICON_CANDLE = `<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v3m0 8v3"/><rect x="4.2" y="6" width="3.6" height="8" rx="0.8"/><path d="M14 4v2m0 7v4"/><rect x="12.2" y="6" width="3.6" height="7" rx="0.8"/></svg>`;
     const ICON_INFO = `<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8"/><path d="M10 9v5"/><circle cx="10" cy="6.3" r="0.6" fill="currentColor"/></svg>`;
     const ICON_HISTORY = `<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M3 7.5h14M7.5 7.5v9M11.5 11h3M11.5 14h3"/></svg>`;
+    const ICON_REFRESH = `<svg class="w-3.5 h-3.5 shrink-0 live-refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
+    function liveRefreshBtnHtml(label = '', compact = false) {
+      if (compact) {
+        return `<button type="button" onclick="event.stopPropagation(); refreshLiveMarketPrices(true);" title="تحديث الأسعار المباشرة الآن" aria-label="تحديث الأسعار المباشرة الآن" class="live-price-refresh-btn inline-flex items-center justify-center p-1 rounded-lg bg-[var(--card)] border border-[var(--success)]/40 text-[var(--success)] hover:bg-[var(--success)] hover:text-white transition align-middle cursor-pointer">${ICON_REFRESH}</button>`;
+      }
+      return `<button type="button" onclick="refreshLiveMarketPrices(true)" title="تحديث الأسعار المباشرة الآن (السعودي والأمريكي)" class="live-price-refresh-btn ghost-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--success)] border-[var(--success)]/40 hover:border-[var(--success)] transition">${ICON_REFRESH}<span>${label || 'تحديث الأسعار المباشرة'}</span></button>`;
+    }
 
     // Custom Brand Emblems for SAHM (Green), Al Rajhi (Blue), and Al Ahli / SNB (Gold)
     function getBrokerLogo(trackId, size = 'md') {
@@ -862,7 +876,7 @@
     function renderChrome(port) {
       const syncEl = document.getElementById('syncBadge');
       if (syncEl && typeof PRICE_SYNC_META !== 'undefined') {
-        syncEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-[var(--success)] inline-block"></span><span>آخر تحديث مباشر: ${escapeHtml(PRICE_SYNC_META.updatedAtLabel)}</span>`;
+        syncEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-[var(--success)] inline-block animate-pulse"></span><span>آخر تحديث مباشر: ${escapeHtml(PRICE_SYNC_META.updatedAtLabel)}</span>`;
       }
       const todayEl = document.getElementById('todayLabel');
       const now = new Date();
@@ -1167,6 +1181,7 @@
                 <button onclick="ui.tracksViewMode='table'; render();"
                   class="px-2.5 py-1 rounded-lg font-medium transition ${ui.tracksViewMode==='table' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">جدول</button>
               </div>
+              ${liveRefreshBtnHtml('تحديث الأسعار')}
               <button onclick="exportSummaryCSV()" class="ghost-btn px-3 py-1.5 rounded-xl text-xs font-medium">تصدير الملخص CSV</button>
             </div>
           </div>
@@ -1309,7 +1324,7 @@
                     <th class="py-3 px-3 font-semibold text-left">التكلفة (عملة المسار)</th>
                     <th class="py-3 px-3 font-semibold text-left">التكلفة (ر.س)</th>
                     <th class="py-3 px-3 font-semibold text-left">القيمة السوقية (عملة المسار)</th>
-                    <th class="py-3 px-3 font-semibold text-left">القيمة السوقية (ر.س)</th>
+                    <th class="py-3 px-3 font-semibold text-left whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span>القيمة السوقية (ر.س)</span>${liveRefreshBtnHtml('', true)}</span></th>
                     <th class="py-3 px-3 font-semibold text-left">الربح/الخسارة غير المحققة (ر.س)</th>
                     <th class="py-3 px-3 font-semibold text-left">التوزيعات (ر.س)</th>
                     <th class="py-3 px-3 font-semibold text-left">صافي الربح (ر.س)</th>
@@ -1438,6 +1453,7 @@
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              ${liveRefreshBtnHtml('تحديث الأسعار')}
               <button onclick="openCashModal('${track.id}')" class="ghost-btn px-3 py-1.5 rounded-xl text-xs font-medium">الرصيد النقدي</button>
               <button onclick="exportTrackCSV('${track.id}')" class="ghost-btn px-3 py-1.5 rounded-xl text-xs font-medium">تصدير CSV</button>
               <button onclick="openStockModal('${track.id}')" class="primary-btn px-3.5 py-1.5 rounded-xl text-xs font-semibold">+ سهم جديد</button>
@@ -1517,7 +1533,7 @@
                   <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">عدد الأسهم المملوكة</th>
                   <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">متوسط التكلفة (${cur === 'USD' ? '$' : 'ر.س'})</th>
                   <th class="py-3 px-3 font-semibold text-left whitespace-nowrap">إجمالي التكلفة</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">السعر الحالي (${cur === 'USD' ? '$' : 'ر.س'})</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span>السعر الحالي (${cur === 'USD' ? '$' : 'ر.س'})</span>${liveRefreshBtnHtml('', true)}</span></th>
                   <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">الإجمالي الحالي (${cur === 'USD' ? '$' : 'ر.س'})</th>
                   <th class="py-3 px-3 font-semibold text-left">الربح / الخسارة</th>
                   <th class="py-3 px-3 font-semibold text-center">النسبة</th>
@@ -1664,6 +1680,7 @@
                 <button onclick="ui.marketFilter='SA'; render();" class="px-2.5 py-1 rounded-lg ${ui.marketFilter==='SA' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">السعودي</button>
                 <button onclick="ui.marketFilter='US'; render();" class="px-2.5 py-1 rounded-lg ${ui.marketFilter==='US' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">الأمريكي</button>
               </div>
+              ${liveRefreshBtnHtml('تحديث الأسعار')}
             </div>
           </div>
 
@@ -1675,7 +1692,7 @@
                   <th class="py-3 px-3 font-semibold">المحافظ الموزع عليها</th>
                   <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">عدد الأسهم المملوكة</th>
                   <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">متوسط التكلفة</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">السعر الحالي</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span>السعر الحالي</span>${liveRefreshBtnHtml('', true)}</span></th>
                   <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">الإجمالي الحالي (${state.displayCurrency})</th>
                   <th class="py-3 px-3 font-semibold text-left whitespace-nowrap">الربح / الخسارة (${state.displayCurrency})</th>
                   <th class="py-3 px-3 font-semibold text-center">العائد</th>
@@ -4850,7 +4867,7 @@
 
     
     // === GitHub Pages Zero-Leak Vault Bootstrap, Private Cloud Sync & Auto-Update System ===
-    const APP_VERSION = "2.5.1";
+    const APP_VERSION = "2.6.0";
     const MASTER_KEY_STORAGE = 'private_portfolio_master_key_v1';
     const GH_TOKEN_STORAGE = 'private_portfolio_gh_token_v1';
     const GH_SYNC_REPO = 'engalswari-gif/private-portfolio-sync';
@@ -5024,10 +5041,220 @@
           updateCloudBadge('⚠️ تعذرت مزامنة GitHub (محفوظ محلياً)', false);
           if (manual) showToast('تعذر الاتصال بـ GitHub حالياً — تأكد من صحة رمز المزامنة والإنترنت');
         }
+        if (manual) {
+          refreshLiveMarketPrices(false);
+        }
         return;
       }
       return _origSyncCloudAndLivePrices(manual);
     };
+
+    // === Live Direct Market Prices Engine (Saudi Tadawul + US Markets, 10s Auto-Refresh) ===
+    const LIVE_PRICE_INTERVAL_MS = 10000;
+    const LIVE_PRICE_CLOUD_COOLDOWN_MS = 3 * 60 * 1000;
+    const US_PRIMARY_EXCHANGES = new Set(['NASDAQ', 'NYSE', 'AMEX', 'ARCA', 'BATS']);
+    let livePriceTimer = null;
+    let livePriceFetching = false;
+    let lastLivePriceCloudPushAt = 0;
+
+    function formatRiyadhLiveLabel(dateObj = new Date()) {
+      try {
+        const dStr = dateObj.toLocaleDateString('ar-EG', {
+          timeZone: 'Asia/Riyadh',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric'
+        });
+        const tStr = dateObj.toLocaleTimeString('ar-EG', {
+          timeZone: 'Asia/Riyadh',
+          hour: 'numeric',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true
+        });
+        return `${dStr}، ${tStr} (توقيت الرياض)`;
+      } catch {
+        return dateObj.toLocaleTimeString('ar-SA') + ' (توقيت الرياض)';
+      }
+    }
+
+    function setLiveRefreshButtonsBusy(busy) {
+      document.querySelectorAll('.live-price-refresh-btn').forEach(btn => {
+        btn.classList.toggle('live-refreshing', busy);
+        btn.disabled = busy;
+      });
+    }
+
+    async function tvScanPrices(marketPath, tickers, preferPrimaryUs = false) {
+      if (!tickers || tickers.length === 0) return new Map();
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try {
+        const resp = await fetch(`https://scanner.tradingview.com/${marketPath}/scan`, {
+          method: 'POST',
+          cache: 'no-store',
+          signal: ctrl.signal,
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          body: JSON.stringify({
+            filter: [{ left: 'name', operation: 'in_range', right: tickers }],
+            columns: preferPrimaryUs ? ['name', 'close', 'exchange'] : ['name', 'close'],
+            range: [0, Math.max(tickers.length * 5, 150)]
+          })
+        });
+        if (!resp.ok) throw new Error(`TV ${marketPath} HTTP ${resp.status}`);
+        const json = await resp.json();
+        const priceMap = new Map();
+        const isPrimaryMap = new Map();
+        (json.data || []).forEach(row => {
+          const d = row && row.d;
+          if (!Array.isArray(d)) return;
+          const sym = String(d[0] || '').trim().toUpperCase();
+          const px = Number(d[1]);
+          if (!sym || !Number.isFinite(px) || px <= 0) return;
+          const exch = preferPrimaryUs ? String(d[2] || '').trim().toUpperCase() : '';
+          const isPrimary = !preferPrimaryUs || US_PRIMARY_EXCHANGES.has(exch);
+          if (!priceMap.has(sym) || (isPrimary && !isPrimaryMap.get(sym))) {
+            priceMap.set(sym, px);
+            isPrimaryMap.set(sym, isPrimary);
+            if (sym.includes('.')) {
+              const dashed = sym.replace(/\./g, '-');
+              priceMap.set(dashed, px);
+              isPrimaryMap.set(dashed, isPrimary);
+            }
+          }
+        });
+        return priceMap;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function saveLivePricesEncrypted(pushToCloud) {
+      if (!secState.unlocked || !secState.pin) return;
+      try {
+        const vault = await encryptVaultWithPin(state, secState.pin);
+        secState.localVault = vault;
+        secState.activeVaultUpdatedAt = vault.updatedAt;
+        try {
+          localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
+          localStorage.removeItem(STORAGE_KEY);
+        } catch {}
+        if (pushToCloud && isCloudConnected()) {
+          lastLivePriceCloudPushAt = Date.now();
+          await pushVaultToCloud(vault);
+        }
+      } catch (err) {
+        console.warn('Live price vault save error:', err);
+      }
+    }
+
+    async function refreshLiveMarketPrices(manual = false) {
+      if (!secState.unlocked || !state || !Array.isArray(state.tracks)) return;
+      if (livePriceFetching) return;
+      if (!manual) {
+        if (document.hidden) return;
+        const ae = document.activeElement;
+        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return;
+      }
+
+      const saSet = new Set();
+      const usSet = new Set();
+      state.tracks.forEach(t => {
+        (t.holdings || []).forEach(h => {
+          const raw = String(h.ticker || '').trim().toUpperCase();
+          if (!raw) return;
+          if (t.market === 'SA') {
+            saSet.add(raw.replace(/\.SR$/i, ''));
+          } else {
+            usSet.add(raw);
+            if (raw.includes('-')) usSet.add(raw.replace(/-/g, '.'));
+          }
+        });
+      });
+
+      const saTickers = Array.from(saSet);
+      const usTickers = Array.from(usSet);
+      if (saTickers.length === 0 && usTickers.length === 0) return;
+
+      livePriceFetching = true;
+      setLiveRefreshButtonsBusy(true);
+      try {
+        const [saRes, usRes] = await Promise.allSettled([
+          tvScanPrices('ksa', saTickers, false),
+          tvScanPrices('america', usTickers, true)
+        ]);
+        const saPrices = saRes.status === 'fulfilled' ? saRes.value : new Map();
+        const usPrices = usRes.status === 'fulfilled' ? usRes.value : new Map();
+        const fetchedCount = saPrices.size + usPrices.size;
+
+        let changed = 0;
+        if (fetchedCount > 0) {
+          state.tracks.forEach(t => {
+            (t.holdings || []).forEach(h => {
+              const raw = String(h.ticker || '').trim().toUpperCase();
+              if (!raw) return;
+              const lookup = t.market === 'SA' ? raw.replace(/\.SR$/i, '') : raw;
+              const livePx = t.market === 'SA' ? saPrices.get(lookup) : (usPrices.get(lookup) ?? usPrices.get(lookup.replace(/-/g, '.')));
+              if (typeof livePx === 'number' && Number.isFinite(livePx) && livePx > 0) {
+                const rounded = Math.round(livePx * 10000) / 10000;
+                if (Math.abs(Number(h.price) - rounded) > 1e-6) {
+                  h.price = rounded;
+                  changed++;
+                }
+              }
+            });
+          });
+
+          if (typeof PRICE_SYNC_META !== 'undefined') {
+            PRICE_SYNC_META.updatedAtIso = new Date().toISOString();
+            PRICE_SYNC_META.updatedAtLabel = formatRiyadhLiveLabel(new Date());
+          }
+          const syncEl = document.getElementById('syncBadge');
+          if (syncEl && typeof PRICE_SYNC_META !== 'undefined') {
+            syncEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-[var(--success)] inline-block animate-pulse"></span><span>آخر تحديث مباشر: ${escapeHtml(PRICE_SYNC_META.updatedAtLabel)}</span>`;
+          }
+
+          if (changed > 0) {
+            state.updatedAt = Date.now();
+            render();
+            const shouldPushCloud = manual || (Date.now() - lastLivePriceCloudPushAt >= LIVE_PRICE_CLOUD_COOLDOWN_MS);
+            await saveLivePricesEncrypted(shouldPushCloud);
+            if (manual) showToast(`✓ تم تحديث ${changed} سعر مباشر بنجاح`);
+          } else if (manual) {
+            showToast(`✓ الأسعار محدّثة على آخر سعر مباشر الآن`);
+          }
+        } else if (manual) {
+          showToast('⚠️ تعذر جلب الأسعار المباشرة حالياً — تحقق من اتصال الإنترنت');
+        }
+      } catch (err) {
+        console.warn('Live price refresh error:', err);
+        if (manual) showToast('⚠️ تعذر تحديث الأسعار المباشرة حالياً');
+      } finally {
+        livePriceFetching = false;
+        setLiveRefreshButtonsBusy(false);
+      }
+    }
+
+    function startLivePricePolling() {
+      clearInterval(livePriceTimer);
+      livePriceTimer = setInterval(() => {
+        if (secState.unlocked && !document.hidden) {
+          refreshLiveMarketPrices(false);
+        }
+      }, LIVE_PRICE_INTERVAL_MS);
+    }
+
+    const _origLockVaultNowForLive = lockVaultNow;
+    lockVaultNow = function() {
+      clearInterval(livePriceTimer);
+      return _origLockVaultNowForLive();
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && secState.unlocked) {
+        refreshLiveMarketPrices(false);
+      }
+    });
 
     const _origUnlockAppUI = unlockAppUI;
     unlockAppUI = function() {
@@ -5040,6 +5267,8 @@
           btn.title = 'مزامنة البيانات المشفّرة مع جهازك الآخر عبر GitHub الخاص';
         }
       }
+      startLivePricePolling();
+      refreshLiveMarketPrices(false);
     };
 
     async function saveGitHubSyncTokenFromModal() {
