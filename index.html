@@ -164,6 +164,45 @@
     @keyframes spinLive { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
     .live-refreshing .live-refresh-icon { animation: spinLive 0.8s linear infinite; }
     .live-price-refresh-btn:disabled { opacity: 0.65; cursor: wait; }
+    .sort-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: transparent;
+      border: 0;
+      padding: 2px 4px;
+      margin: -2px -4px;
+      border-radius: 6px;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      user-select: none;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+    .sort-btn:hover {
+      color: var(--primary);
+      background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+    }
+    .sort-btn.sort-active {
+      color: var(--primary);
+    }
+    .sort-tri {
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .sort-tri path {
+      fill: currentColor;
+      opacity: 0.28;
+      transition: opacity 0.15s ease, fill 0.15s ease;
+    }
+    .sort-btn:hover .sort-tri path {
+      opacity: 0.5;
+    }
+    .sort-tri path.active {
+      fill: var(--primary);
+      opacity: 1;
+    }
 </style>
   <script>
     (function(){
@@ -347,6 +386,14 @@
       statusFilter: 'all', // all | profit | loss
       sortBy: 'marketValue',
       sortDir: 'desc',
+      summarySortBy: null,
+      summarySortDir: 'desc',
+      consolidatedSortBy: 'marketSar',
+      consolidatedSortDir: 'desc',
+      logSortBy: 'date',
+      logSortDir: 'desc',
+      stockTradesSortBy: 'date',
+      stockTradesSortDir: 'desc',
       marketFilter: 'all', // for consolidated view
       allocMode: 'tracks', // tracks | markets
       perfMode: 'tracks',  // tracks | movers
@@ -355,6 +402,53 @@
       hoverSeg: null,
       mobileActionsOpen: false
     };
+
+    const SORT_STATE_MAP = {
+      track: ['sortBy', 'sortDir'],
+      summary: ['summarySortBy', 'summarySortDir'],
+      consolidated: ['consolidatedSortBy', 'consolidatedSortDir'],
+      log: ['logSortBy', 'logSortDir'],
+      stockTrades: ['stockTradesSortBy', 'stockTradesSortDir']
+    };
+
+    function sortBtnHtml(tableKey, key, label, defaultDir = 'desc', modalCall = '') {
+      const [byKey, dirKey] = SORT_STATE_MAP[tableKey];
+      const active = ui[byKey] === key;
+      const isAsc = active && ui[dirKey] === 'asc';
+      const isDesc = active && ui[dirKey] === 'desc';
+      const onclickExpr = modalCall
+        ? `toggleTableSort('${tableKey}', '${key}', '${defaultDir}', function(){ ${modalCall}; })`
+        : `toggleTableSort('${tableKey}', '${key}', '${defaultDir}')`;
+      const titleText = active
+        ? (isDesc ? 'مرتب تنازلياً (من الأعلى للأقل) — اضغط للعكس' : 'مرتب تصاعدياً (من الأقل للأعلى) — اضغط للعكس')
+        : 'اضغط للترتيب تصاعدياً أو تنازلياً';
+      return `<button type="button" class="sort-btn ${active ? 'sort-active' : ''}" onclick="${onclickExpr}" title="${titleText}"><span>${label}</span><span class="sort-tri" aria-hidden="true"><svg width="8" height="11" viewBox="0 0 8 11" fill="none"><path d="M4 0.5L7.5 4.5H0.5L4 0.5Z" class="${isAsc ? 'active' : ''}"/><path d="M4 10.5L0.5 6.5H7.5L4 10.5Z" class="${isDesc ? 'active' : ''}"/></svg></span></button>`;
+    }
+
+    function toggleTableSort(tableKey, key, defaultDir = 'desc', afterSort = null) {
+      const [byKey, dirKey] = SORT_STATE_MAP[tableKey];
+      if (ui[byKey] === key) {
+        ui[dirKey] = ui[dirKey] === 'desc' ? 'asc' : 'desc';
+      } else {
+        ui[byKey] = key;
+        ui[dirKey] = defaultDir;
+      }
+      if (typeof afterSort === 'function') afterSort();
+      else render();
+    }
+
+    function compareSortValues(aVal, bVal, dir = 'desc', isText = false) {
+      const aEmpty = aVal === null || aVal === undefined || aVal === '';
+      const bEmpty = bVal === null || bVal === undefined || bVal === '';
+      if (aEmpty && bEmpty) return 0;
+      if (aEmpty) return 1;
+      if (bEmpty) return -1;
+      const mult = dir === 'asc' ? 1 : -1;
+      if (isText) {
+        return String(aVal).localeCompare(String(bVal), 'ar', { numeric: true, sensitivity: 'base' }) * mult;
+      }
+      return ((Number(aVal) || 0) - (Number(bVal) || 0)) * mult;
+    }
 
     function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -1320,22 +1414,22 @@
               <table class="w-full text-xs text-right border-collapse min-w-[920px]">
                 <thead class="bg-[var(--background)] text-[var(--muted-foreground)] border-b border-[var(--border)]">
                   <tr>
-                    <th class="py-3 px-4 font-semibold">المسار الاستثماري</th>
-                    <th class="py-3 px-3 font-semibold text-center">العملة</th>
-                    <th class="py-3 px-3 font-semibold text-left">عدد الأسهم</th>
-                    <th class="py-3 px-3 font-semibold text-left">التكلفة (عملة المسار)</th>
-                    <th class="py-3 px-3 font-semibold text-left">التكلفة (ر.س)</th>
-                    <th class="py-3 px-3 font-semibold text-left">القيمة السوقية (عملة المسار)</th>
-                    <th class="py-3 px-3 font-semibold text-left whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span>القيمة السوقية (ر.س)</span>${liveRefreshBtnHtml('', true)}</span></th>
-                    <th class="py-3 px-3 font-semibold text-left">الربح/الخسارة غير المحققة (ر.س)</th>
-                    <th class="py-3 px-3 font-semibold text-left">التوزيعات (ر.س)</th>
-                    <th class="py-3 px-3 font-semibold text-left">صافي الربح (ر.س)</th>
-                    <th class="py-3 px-3 font-semibold text-center">نسبة العائد</th>
-                    <th class="py-3 px-4 font-semibold text-left">الوزن النسبي</th>
+                    <th class="py-3 px-4 font-semibold">${sortBtnHtml('summary', 'summaryName', 'المسار الاستثماري', 'asc')}</th>
+                    <th class="py-3 px-3 font-semibold text-center">${sortBtnHtml('summary', 'currency', 'العملة', 'asc')}</th>
+                    <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('summary', 'shares', 'عدد الأسهم')}</th>
+                    <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('summary', 'totalCost', 'التكلفة (عملة المسار)')}</th>
+                    <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('summary', 'costSar', 'التكلفة (ر.س)')}</th>
+                    <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('summary', 'marketValue', 'القيمة السوقية (عملة المسار)')}</th>
+                    <th class="py-3 px-3 font-semibold text-left whitespace-nowrap"><span class="inline-flex items-center gap-1.5">${sortBtnHtml('summary', 'marketSar', 'القيمة السوقية (ر.س)')}${liveRefreshBtnHtml('', true)}</span></th>
+                    <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('summary', 'pnlSar', 'الربح/الخسارة غير المحققة (ر.س)')}</th>
+                    <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('summary', 'dividendsSar', 'التوزيعات (ر.س)')}</th>
+                    <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('summary', 'netPnlSar', 'صافي الربح (ر.س)')}</th>
+                    <th class="py-3 px-3 font-semibold text-center">${sortBtnHtml('summary', 'netReturnPct', 'نسبة العائد')}</th>
+                    <th class="py-3 px-4 font-semibold text-left">${sortBtnHtml('summary', 'weight', 'الوزن النسبي')}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-[var(--border)]">
-                  ${port.tracks.map(t => `
+                  ${(ui.summarySortBy ? [...port.tracks].sort((a, b) => compareSortValues(a[ui.summarySortBy], b[ui.summarySortBy], ui.summarySortDir, ui.summarySortBy === 'summaryName' || ui.summarySortBy === 'currency')) : port.tracks).map(t => `
                     <tr class="row-hover cursor-pointer" onclick="setActiveTab('${t.id}')">
                       <td class="py-3.5 px-4 font-semibold">
                         <div class="flex items-center gap-2">
@@ -1430,11 +1524,8 @@
         return true;
       });
 
-      const dir = ui.sortDir === 'asc' ? 1 : -1;
-      rows.sort((a, b) => {
-        if (ui.sortBy === 'ticker') return a.ticker.localeCompare(b.ticker) * dir;
-        return ((a[ui.sortBy] || 0) - (b[ui.sortBy] || 0)) * dir;
-      });
+      const isTextTrackCol = ui.sortBy === 'ticker' || ui.sortBy === 'name' || ui.sortBy === 'date';
+      rows.sort((a, b) => compareSortValues(a[ui.sortBy], b[ui.sortBy], ui.sortDir, isTextTrackCol));
 
       const cur = track.currency;
       const curLabel = cur === 'USD' ? 'الدولار الأمريكي ($ USD)' : 'الريال السعودي (ر.س SAR)';
@@ -1515,7 +1606,13 @@
                 <option value="totalCost" ${ui.sortBy==='totalCost'?'selected':''}>إجمالي التكلفة</option>
                 <option value="pnl" ${ui.sortBy==='pnl'?'selected':''}>الربح / الخسارة</option>
                 <option value="pnlPct" ${ui.sortBy==='pnlPct'?'selected':''}>نسبة العائد</option>
+                <option value="netPnl" ${ui.sortBy==='netPnl'?'selected':''}>صافي الربح</option>
+                <option value="dividends" ${ui.sortBy==='dividends'?'selected':''}>التوزيعات</option>
                 <option value="qty" ${ui.sortBy==='qty'?'selected':''}>عدد الأسهم المملوكة</option>
+                <option value="avgCost" ${ui.sortBy==='avgCost'?'selected':''}>متوسط التكلفة</option>
+                <option value="price" ${ui.sortBy==='price'?'selected':''}>السعر الحالي</option>
+                <option value="date" ${ui.sortBy==='date'?'selected':''}>تاريخ الشراء</option>
+                <option value="name" ${ui.sortBy==='name'?'selected':''}>اسم الشركة</option>
                 <option value="ticker" ${ui.sortBy==='ticker'?'selected':''}>الرمز</option>
               </select>
               <button onclick="ui.sortDir = ui.sortDir==='desc' ? 'asc' : 'desc'; render();" class="ghost-btn px-2.5 py-1.5 rounded-xl text-xs" title="عكس الترتيب">
@@ -1529,18 +1626,18 @@
             <table class="w-full text-xs text-right border-collapse min-w-[1120px]">
               <thead class="bg-[var(--background)] text-[var(--muted-foreground)] border-b border-[var(--border)]">
                 <tr>
-                  <th class="py-3 px-4 font-semibold">الرمز</th>
-                  <th class="py-3 px-3 font-semibold">اسم الشركة</th>
-                  <th class="py-3 px-3 font-semibold text-center">تاريخ الشراء</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">عدد الأسهم المملوكة</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">متوسط التكلفة (${cur === 'USD' ? '$' : 'ر.س'})</th>
-                  <th class="py-3 px-3 font-semibold text-left whitespace-nowrap">إجمالي التكلفة</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span>السعر الحالي (${cur === 'USD' ? '$' : 'ر.س'})</span>${liveRefreshBtnHtml('', true)}</span></th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">الإجمالي الحالي (${cur === 'USD' ? '$' : 'ر.س'})</th>
-                  <th class="py-3 px-3 font-semibold text-left">الربح / الخسارة</th>
-                  <th class="py-3 px-3 font-semibold text-center">النسبة</th>
-                  <th class="py-3 px-3 font-semibold text-left">التوزيعات</th>
-                  <th class="py-3 px-3 font-semibold text-left">صافي الربح</th>
+                  <th class="py-3 px-4 font-semibold">${sortBtnHtml('track', 'ticker', 'الرمز', 'asc')}</th>
+                  <th class="py-3 px-3 font-semibold">${sortBtnHtml('track', 'name', 'اسم الشركة', 'asc')}</th>
+                  <th class="py-3 px-3 font-semibold text-center">${sortBtnHtml('track', 'date', 'تاريخ الشراء', 'desc')}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('track', 'qty', 'عدد الأسهم المملوكة')}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('track', 'avgCost', `متوسط التكلفة (${cur === 'USD' ? '$' : 'ر.س'})`)}</th>
+                  <th class="py-3 px-3 font-semibold text-left whitespace-nowrap">${sortBtnHtml('track', 'totalCost', 'إجمالي التكلفة')}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap"><span class="inline-flex items-center gap-1.5">${sortBtnHtml('track', 'price', `السعر الحالي (${cur === 'USD' ? '$' : 'ر.س'})`)}${liveRefreshBtnHtml('', true)}</span></th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('track', 'marketValue', `الإجمالي الحالي (${cur === 'USD' ? '$' : 'ر.س'})`)}</th>
+                  <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('track', 'pnl', 'الربح / الخسارة')}</th>
+                  <th class="py-3 px-3 font-semibold text-center">${sortBtnHtml('track', 'pnlPct', 'النسبة')}</th>
+                  <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('track', 'dividends', 'التوزيعات')}</th>
+                  <th class="py-3 px-3 font-semibold text-left">${sortBtnHtml('track', 'netPnl', 'صافي الربح')}</th>
                   <th class="py-3 px-4 font-semibold text-center">إجراءات</th>
                 </tr>
               </thead>
@@ -1661,7 +1758,12 @@
         if (q && !item.ticker.toLowerCase().includes(q) && !item.name.toLowerCase().includes(q)) return false;
         return true;
       });
-      items.sort((a, b) => b.marketSar - a.marketSar);
+      items.sort((a, b) => {
+        const key = ui.consolidatedSortBy || 'marketSar';
+        const dir = ui.consolidatedSortDir || 'desc';
+        if (key === 'brokersCount') return compareSortValues(a.brokers?.length || 0, b.brokers?.length || 0, dir, false);
+        return compareSortValues(a[key], b[key], dir, key === 'ticker');
+      });
 
       const multiCount = port.consolidated.filter(x => x.brokers.length > 1).length;
 
@@ -1690,15 +1792,15 @@
             <table class="w-full text-xs text-right border-collapse min-w-[1040px]">
               <thead class="bg-[var(--background)] text-[var(--muted-foreground)] border-b border-[var(--border)]">
                 <tr>
-                  <th class="py-3 px-4 font-semibold">السهم</th>
-                  <th class="py-3 px-3 font-semibold">المحافظ الموزع عليها</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">عدد الأسهم المملوكة</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">متوسط التكلفة</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span>السعر الحالي</span>${liveRefreshBtnHtml('', true)}</span></th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">الإجمالي الحالي (${state.displayCurrency})</th>
-                  <th class="py-3 px-3 font-semibold text-left whitespace-nowrap">الربح / الخسارة (${state.displayCurrency})</th>
-                  <th class="py-3 px-3 font-semibold text-center">العائد</th>
-                  <th class="py-3 px-4 font-semibold text-left whitespace-nowrap">الوزن بالمحفظة</th>
+                  <th class="py-3 px-4 font-semibold">${sortBtnHtml('consolidated', 'ticker', 'السهم', 'asc')}</th>
+                  <th class="py-3 px-3 font-semibold">${sortBtnHtml('consolidated', 'brokersCount', 'المحافظ الموزع عليها')}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('consolidated', 'qty', 'عدد الأسهم المملوكة')}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('consolidated', 'avgCost', 'متوسط التكلفة')}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap"><span class="inline-flex items-center gap-1.5">${sortBtnHtml('consolidated', 'price', 'السعر الحالي')}${liveRefreshBtnHtml('', true)}</span></th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('consolidated', 'marketSar', `الإجمالي الحالي (${state.displayCurrency})`)}</th>
+                  <th class="py-3 px-3 font-semibold text-left whitespace-nowrap">${sortBtnHtml('consolidated', 'pnlSar', `الربح / الخسارة (${state.displayCurrency})`)}</th>
+                  <th class="py-3 px-3 font-semibold text-center">${sortBtnHtml('consolidated', 'pnlPct', 'العائد')}</th>
+                  <th class="py-3 px-4 font-semibold text-left whitespace-nowrap">${sortBtnHtml('consolidated', 'weight', 'الوزن بالمحفظة')}</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-[var(--border)]">
@@ -2003,20 +2105,25 @@
             <table class="w-full text-xs text-right border-collapse min-w-[880px]">
               <thead class="bg-[var(--background)] text-[var(--muted-foreground)] border-b border-[var(--border)]">
                 <tr>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] whitespace-nowrap">تاريخ البيع / الشراء</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)]">العملية</th>
-                  <th class="py-3 px-3 font-semibold">المحفظة / المسار</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">عدد الأسهم</th>
-                  <th class="py-3 px-3 font-semibold text-left whitespace-nowrap">متوسط التكلفة وقتها</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">سعر البيع / الشراء</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">الإجمالي</th>
-                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">الربح / الخسارة المحققة</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] whitespace-nowrap">${sortBtnHtml('stockTrades', 'date', 'تاريخ البيع / الشراء', 'desc', `openStockTradesModal('${safeTk}', ${safeTrArg})`)}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)]">${sortBtnHtml('stockTrades', 'type', 'العملية', 'asc', `openStockTradesModal('${safeTk}', ${safeTrArg})`)}</th>
+                  <th class="py-3 px-3 font-semibold">${sortBtnHtml('stockTrades', 'trackName', 'المحفظة / المسار', 'asc', `openStockTradesModal('${safeTk}', ${safeTrArg})`)}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('stockTrades', 'qty', 'عدد الأسهم', 'desc', `openStockTradesModal('${safeTk}', ${safeTrArg})`)}</th>
+                  <th class="py-3 px-3 font-semibold text-left whitespace-nowrap">${sortBtnHtml('stockTrades', 'avgCostAtTrade', 'متوسط التكلفة وقتها', 'desc', `openStockTradesModal('${safeTk}', ${safeTrArg})`)}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('stockTrades', 'price', 'سعر البيع / الشراء', 'desc', `openStockTradesModal('${safeTk}', ${safeTrArg})`)}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('stockTrades', 'total', 'الإجمالي', 'desc', `openStockTradesModal('${safeTk}', ${safeTrArg})`)}</th>
+                  <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left whitespace-nowrap">${sortBtnHtml('stockTrades', 'realizedPnl', 'الربح / الخسارة المحققة', 'desc', `openStockTradesModal('${safeTk}', ${safeTrArg})`)}</th>
                   <th class="py-3 px-3 font-semibold">ملاحظات</th>
                   <th class="py-3 px-2 font-semibold text-center">حذف</th>
                 </tr>
               </thead>
               <tbody>
-                ${list.map(tx => {
+                ${[...list].sort((a, b) => {
+                  const key = ui.stockTradesSortBy || 'date';
+                  const dir = ui.stockTradesSortDir || 'desc';
+                  const isText = key === 'date' || key === 'type' || key === 'trackName';
+                  return compareSortValues(a[key], b[key], dir, isText);
+                }).map(tx => {
                   const isSell = tx.type === 'sell';
                   const txCur = tx.currency || cur;
                   const pctBadge = isSell && tx.realizedPnlPct != null
@@ -2195,20 +2302,25 @@
                 <table class="w-full text-xs text-right border-collapse min-w-[920px]">
                   <thead class="bg-[var(--background)] text-[var(--muted-foreground)] border-b border-[var(--border)]">
                     <tr>
-                      <th class="py-3 px-4 font-bold text-[var(--foreground)]">التاريخ</th>
-                      <th class="py-3 px-3 font-bold text-[var(--foreground)]">العملية</th>
-                      <th class="py-3 px-3 font-semibold">المسار</th>
-                      <th class="py-3 px-3 font-bold text-[var(--foreground)]">السهم</th>
-                      <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left">الكمية</th>
-                      <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left">سعر التنفيذ</th>
-                      <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left">الإجمالي</th>
-                      <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left">الربح / الخسارة المحققة</th>
+                      <th class="py-3 px-4 font-bold text-[var(--foreground)]">${sortBtnHtml('log', 'date', 'التاريخ', 'desc')}</th>
+                      <th class="py-3 px-3 font-bold text-[var(--foreground)]">${sortBtnHtml('log', 'type', 'العملية', 'asc')}</th>
+                      <th class="py-3 px-3 font-semibold">${sortBtnHtml('log', 'trackName', 'المسار', 'asc')}</th>
+                      <th class="py-3 px-3 font-bold text-[var(--foreground)]">${sortBtnHtml('log', 'ticker', 'السهم', 'asc')}</th>
+                      <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left">${sortBtnHtml('log', 'qty', 'الكمية')}</th>
+                      <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left">${sortBtnHtml('log', 'price', 'سعر التنفيذ')}</th>
+                      <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left">${sortBtnHtml('log', 'total', 'الإجمالي')}</th>
+                      <th class="py-3 px-3 font-bold text-[var(--foreground)] text-left">${sortBtnHtml('log', 'realizedPnl', 'الربح / الخسارة المحققة')}</th>
                       <th class="py-3 px-3 font-semibold">ملاحظات</th>
                       <th class="py-3 px-3 font-semibold text-center">إجراء</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-[var(--border)]">
-                    ${filtered.map(tx => {
+                    ${[...filtered].sort((a, b) => {
+                      const key = ui.logSortBy || 'date';
+                      const dir = ui.logSortDir || 'desc';
+                      const isText = key === 'date' || key === 'type' || key === 'trackName' || key === 'ticker';
+                      return compareSortValues(a[key], b[key], dir, isText);
+                    }).map(tx => {
                       const meta = typeLabels[tx.type] || typeLabels.cash;
                       const safeTk = tx.ticker ? escapeHtml(String(tx.ticker).replace(/'/g, "\\'")) : '';
                       const safeTr = tx.trackId ? `'${escapeHtml(tx.trackId)}'` : 'null';
@@ -4869,7 +4981,7 @@
 
     
     // === GitHub Pages Zero-Leak Vault Bootstrap, Private Cloud Sync & Auto-Update System ===
-    const APP_VERSION = "2.6.1";
+    const APP_VERSION = "2.6.2";
     const MASTER_KEY_STORAGE = 'private_portfolio_master_key_v1';
     const GH_TOKEN_STORAGE = 'private_portfolio_gh_token_v1';
     const GH_SYNC_REPO = 'engalswari-gif/private-portfolio-sync';
